@@ -1,4 +1,60 @@
 #include <main.h>
+#include "telemetry.h"
+#include "wifi_manager.h"
+
+WiFiManager wm;
+DHT dht(DHT_PIN, DHT_TYPE);
+LiquidCrystal lcd(14, 27, 26, 25, 33, 32);
+
+namespace {
+bool s_sensorLoopStarted = false;
+uint32_t s_lastSensorRead = 0;
+
+void sensorTick() {
+  float humidity = dht.readHumidity();
+  float temperature = dht.readTemperature();
+  const int soilAdc = analogRead(HW103_PIN);
+  uint16_t groundHumidity = map(soilAdc, 4095, 0, 0, 100);
+
+  const bool dhtReadOk = !isnan(humidity) && !isnan(temperature);
+  const bool dhtTelemetryOk =
+      dhtReadOk && isfinite(humidity) && isfinite(temperature) &&
+      humidity >= 0.0f && humidity <= 100.0f && temperature >= -40.0f &&
+      temperature <= 80.0f;
+  int16_t temperatureTenths = 0;
+  int16_t humidityTenths = 0;
+  if (dhtTelemetryOk) {
+    temperatureTenths = static_cast<int16_t>(lroundf(temperature * 10.0f));
+    humidityTenths = static_cast<int16_t>(lroundf(humidity * 10.0f));
+  }
+  telemetryPublish(dhtTelemetryOk, temperatureTenths, humidityTenths, true,
+                   soilAdc, groundHumidity);
+
+  if (!dhtReadOk) {
+    Serial.println("Failed to read from DHT sensor!");
+    return;
+  }
+
+  Serial.print("Humidity: ");
+  Serial.print(humidity);
+  Serial.println(" %\t");
+  Serial.print("Temperature: ");
+  Serial.print(temperature);
+  Serial.println(" ºC");
+  Serial.print("Ground Humidity: ");
+  Serial.print(groundHumidity);
+  Serial.println(" %");
+
+  if (wm.getConfigPortalActive()) {
+    return;
+  }
+  lcd.clear();
+  lcd.setCursor(0, 0);
+  lcd.printf("T: %.1fC H: %.1f%%", temperature, humidity);
+  lcd.setCursor(0, 1);
+  lcd.printf("GH: %d%%", groundHumidity);
+}
+}  // namespace
 
 void setup() {
   while (!Serial) {
@@ -6,6 +62,7 @@ void setup() {
   }
 
   WiFi.mode(WIFI_STA);  // explicitly set mode, esp defaults to STA+AP
+  telemetryBegin();
 
   dht.begin();
   pinMode(LED_BUILTIN_PIN, OUTPUT);
@@ -45,34 +102,17 @@ void setup() {
     lcd.print("y reiniciando...");
   });
 
-  wm.autoConnect("ECOVERMIC");
+  wifiManagerBegin();
 }
 
 void loop() {
-  float    humidity       = dht.readHumidity();
-  float    temperature    = dht.readTemperature();
-  uint16_t groundHumidity = map(analogRead(HW103_PIN), 4095, 0, 0, 100);
+  wifiManagerLoop();
 
-  if (isnan(humidity) || isnan(temperature)) {
-    Serial.println("Failed to read from DHT sensor!");
-    return;
+  const uint32_t now = millis();
+  if (!s_sensorLoopStarted || now - s_lastSensorRead >= 5000) {
+    s_sensorLoopStarted = true;
+    s_lastSensorRead = now;
+    sensorTick();
   }
-
-  Serial.print("Humidity: ");
-  Serial.print(humidity);
-  Serial.println(" %\t");
-  Serial.print("Temperature: ");
-  Serial.print(temperature);
-  Serial.println(" ºC");
-  Serial.print("Ground Humidity: ");
-  Serial.print(groundHumidity);
-  Serial.println(" %");
-
-  lcd.clear();
-  lcd.setCursor(0, 0);
-  lcd.printf("T: %.1fC H: %.1f%%", temperature, humidity);
-  lcd.setCursor(0, 1);
-  lcd.printf("GH: %d%%", groundHumidity);
-
-  delay(1000 * 5);  // 5 seconds
+  delay(10);
 }
