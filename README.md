@@ -30,6 +30,9 @@ variación importante respecto a la última lectura enviada:
 - Cambio de validez de los sensores (los valores no disponibles se envían como
   `null`).
 - Primera lectura tras autenticarse o reconectarse.
+- Solicitud explícita `{"type":"request"}` enviada por el backend: el firmware
+  fuerza el envío de la siguiente lectura del sensor aunque no haya variación,
+  para que el frontend reciba datos actuales al conectarse.
 
 También respeta el límite del backend de como máximo una lectura por segundo.
 

@@ -336,6 +336,9 @@ void onWebsocketEvent(void* arg, esp_event_base_t base, int32_t eventId,
     g_authenticated.store(true);
     g_publishNow.store(true);
     Serial.println("Telemetry authenticated");
+  } else if (cJSON_IsString(type) &&
+             strcmp(type->valuestring, "request") == 0) {
+    g_publishNow.store(true);
   }
   cJSON_Delete(json);
 }
